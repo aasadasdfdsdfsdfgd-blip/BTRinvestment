@@ -1,0 +1,357 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>房產投資與稅務策略計算器</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- React & ReactDOM -->
+    <script src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+    <script src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+    <!-- Babel -->
+    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;700;900&display=swap');
+        body { 
+            font-family: 'Noto+Sans+TC', sans-serif; 
+            -webkit-tap-highlight-color: transparent;
+        }
+        
+        /* 加大自定義滑動條樣式，方便手機手指拖動 */
+        input[type=range] { -webkit-appearance: none; background: transparent; width: 100%; height: 48px; }
+        input[type=range]::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            height: 32px;
+            width: 32px;
+            border-radius: 50%;
+            background: #4f46e5;
+            cursor: pointer;
+            border: 4px solid white;
+            box-shadow: 0 4px 15px rgba(0,0,0,0.2);
+            margin-top: -12px;
+        }
+        input[type=range]::-webkit-slider-runnable-track {
+            width: 100%;
+            height: 10px;
+            cursor: pointer;
+            background: #e2e8f0;
+            border-radius: 8px;
+        }
+        input, select { font-size: 16px !important; } /* 防止 iOS 自動放大的不適感 */
+    </style>
+</head>
+<body class="bg-slate-50 text-slate-800">
+    <div id="root"></div>
+
+    <script type="text/babel">
+        const { useState, useMemo } = React;
+
+        // 使用最穩定的 SVG 渲染方式，避免外部庫導致的 Script Error
+        const Icon = ({ name, size = 24, className = "" }) => {
+            const icons = {
+                calculator: <path d="M16 2H8C6.89543 2 6 2.89543 6 4V20C6 21.1046 6.89543 22 8 22H16C17.1046 22 18 21.1046 18 20V4C18 2.89543 17.1046 2 16 2Z" />,
+                receipt: <path d="M4 2v20l2-1 2 1 2-1 2 1 2-1 2 1 2-1 2 1V2l-2 1-2-1-2 1-2-1-2 1-2-1-2 1-2-1Z" />,
+                home: <path d="m3 9 9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" />,
+                wallet: <path d="M21 12V7H5a2 2 0 0 1 0-4h14v4M3 5v14a2 2 0 0 0 2 2h16v-5" />,
+                calendar: <rect width="18" height="18" x="3" y="4" rx="2" ry="2" />,
+                layers: <polygon points="12 2 2 7 12 12 22 7 12 2" />,
+                logout: <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" />,
+                arrowupright: <line x1="7" x2="17" y1="17" y2="7" />,
+                user: <circle cx="12" cy="7" r="4" />,
+                users: <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" />,
+                shield: <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
+            };
+
+            return (
+                <svg
+                    width={size}
+                    height={size}
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2.5"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    className={className}
+                >
+                    {icons[name.toLowerCase()] || null}
+                    {name === 'calculator' && <><path d="M8 6H16" /><path d="M16 14V18" /><path d="M8 10H16" /><path d="M8 14H12" /><path d="M8 18H12" /></>}
+                    {name === 'home' && <polyline points="9 22 9 12 15 12 15 22" />}
+                    {name === 'calendar' && <><line x1="16" x2="16" y1="2" y2="6" /><line x1="8" x2="8" y1="2" y2="6" /><line x1="3" x2="21" y1="10" y2="10" /></>}
+                    {name === 'arrowupright' && <polyline points="7 7 17 7 17 17" />}
+                    {name === 'wallet' && <path d="M18 12a2 2 0 0 0 0 4h4v-4Z" />}
+                </svg>
+            );
+        };
+
+        const App = () => {
+            const [inputs, setInputs] = useState({
+                taxStatus: 'Resident', filingStatus: 'Single', residentState: 'CA', 
+                preTaxIncome: 110000, contribution401k: 23000,
+                propertyPrice: 350000, downPayment: 105000, interestRate: 5.5, loanTerm: 30,
+                monthlyNetRent: 1500, rentGrowthStep: 5,
+                annualAppreciation: 6, sellingCostRate: 2, holdingYears: 5,
+            });
+
+            const [focusYear, setFocusYear] = useState(1);
+
+            const handleChange = (e) => {
+                const { name, value } = e.target;
+                setInputs(prev => ({
+                    ...prev,
+                    [name]: (['taxStatus', 'residentState', 'filingStatus'].includes(name)) ? value : parseFloat(value) || 0
+                }));
+            };
+
+            const results = useMemo(() => {
+                const { taxStatus, filingStatus, residentState, preTaxIncome, contribution401k, propertyPrice, downPayment, interestRate, loanTerm, monthlyNetRent, rentGrowthStep, annualAppreciation, sellingCostRate, holdingYears } = inputs;
+                const isResident = taxStatus === 'Resident';
+                const isCA = residentState === 'CA' && isResident;
+                const loanAmount = propertyPrice - downPayment;
+                const monthlyRate = (interestRate / 100) / 12;
+                const numPmts = loanTerm * 12;
+                const monthlyPmt = (loanAmount > 0 && monthlyRate > 0) ? (loanAmount * monthlyRate * Math.pow(1 + monthlyRate, numPmts)) / (Math.pow(1 + monthlyRate, numPmts) - 1) : (loanAmount > 0 ? loanAmount / numPmts : 0);
+                const depreciation = (propertyPrice * 0.8) / 27.5; 
+                const stdDeduction = !isResident ? 0 : filingStatus === 'Married' ? 29200 : filingStatus === 'HOH' ? 21900 : 14600;
+
+                const getFedTax = (inc) => {
+                    let brackets = (filingStatus === 'Married') ? [23200, 94300, 201050] : (filingStatus === 'HOH') ? [16550, 63100, 100500] : [11600, 47150, 100525];
+                    if (inc <= brackets[0]) return { tax: inc * 0.1, marginal: 0.1 };
+                    if (inc <= brackets[1]) return { tax: brackets[0] * 0.1 + (inc - brackets[0]) * 0.12, marginal: 0.12 };
+                    return { tax: brackets[0] * 0.1 + (brackets[1]-brackets[0]) * 0.12 + (inc - brackets[1]) * 0.22, marginal: 0.22 };
+                };
+
+                let yearByYear = [];
+                let curBalance = loanAmount;
+                let runCashFlow = 0; let runTaxSaving = 0; let runPrincipal = 0;
+
+                for (let y = 1; y <= 30; y++) {
+                    const currentNoi = (monthlyNetRent * 12) * Math.pow(1 + rentGrowthStep/100, Math.floor((y-1) / 3));
+                    let annualInt = 0; let annualPri = 0;
+                    for (let m = 1; m <= 12; m++) {
+                        let interest = curBalance * monthlyRate;
+                        let principal = monthlyPmt - interest;
+                        annualInt += interest; annualPri += principal; curBalance -= principal;
+                    }
+                    const paperLoss = currentNoi - annualInt - depreciation;
+                    let taxSaving = 0;
+                    if (isResident) {
+                        const magi = preTaxIncome - contribution401k;
+                        const phaseOut = Math.max(0, (magi - 100000) / 2);
+                        const deduct = paperLoss < 0 ? Math.min(Math.abs(paperLoss), Math.max(0, 25000 - phaseOut)) : 0;
+                        const taxableNo = Math.max(0, preTaxIncome - contribution401k - stdDeduction);
+                        const taxNo = getFedTax(taxableNo).tax + (isCA ? taxableNo * 0.08 : 0);
+                        const taxableWith = Math.max(0, taxableNo - deduct + (paperLoss > 0 ? paperLoss : 0));
+                        const taxWith = getFedTax(taxableWith).tax + (isCA ? taxableWith * 0.08 : 0);
+                        taxSaving = Math.max(0, taxNo - taxWith);
+                    }
+                    const curPrice = propertyPrice * Math.pow(1 + annualAppreciation/100, y);
+                    const cashFlow = currentNoi - (monthlyPmt * 12);
+                    runCashFlow += cashFlow; runTaxSaving += taxSaving; runPrincipal += annualPri;
+                    const exitCost = curPrice * (sellingCostRate / 100);
+                    const netSales = curPrice - exitCost;
+                    const accDep = depreciation * y;
+                    const margRate = getFedTax(preTaxIncome - contribution401k).marginal;
+                    const recapTax = accDep * Math.min(0.25, margRate);
+                    const capTax = Math.max(0, (netSales - (propertyPrice - accDep)) - accDep) * (0.15 + (isCA ? 0.09 : 0));
+
+                    yearByYear.push({
+                        year: y, cashFlow, taxSaving, principal: annualPri, interest: annualInt, noi: currentNoi,
+                        cumCashFlow: runCashFlow, cumTaxSaving: runTaxSaving, cumPrincipal: runPrincipal, 
+                        netAppreciation: netSales - propertyPrice - (recapTax + capTax), exitTax: recapTax + capTax, 
+                        recapTax, capTax, curPrice, balance: curBalance
+                    });
+                }
+                const currentAccum = yearByYear[holdingYears - 1] || yearByYear[0];
+                const totalGain = currentAccum.cumCashFlow + currentAccum.cumTaxSaving + currentAccum.cumPrincipal + currentAccum.netAppreciation;
+
+                return { yearByYear, monthlyPmt, totalNetGain: totalGain, totalROI: (totalGain / (downPayment || 1)) * 100 };
+            }, [inputs]);
+
+            const focusData = results.yearByYear[focusYear - 1] || results.yearByYear[0];
+            const accumData = results.yearByYear[inputs.holdingYears - 1] || results.yearByYear[0];
+
+            return (
+                <div className="pb-12">
+                    <div className="max-w-7xl mx-auto p-4 md:p-8">
+                        <header className="flex flex-col gap-5 mb-8">
+                            <div className="flex items-center gap-3">
+                                <div className="p-3 bg-indigo-600 rounded-2xl shadow-lg">
+                                    <Icon name="calculator" size={28} color="white" />
+                                </div>
+                                <h1 className="text-2xl font-black text-slate-900 tracking-tight leading-tight">房產投資與稅務分析</h1>
+                            </div>
+                            
+                            <div className="flex flex-col gap-3">
+                                <div className="flex bg-white p-1 rounded-xl shadow-sm border border-slate-200">
+                                    <button onClick={() => setInputs({...inputs, taxStatus:'Resident'})} className={`flex-1 py-2.5 rounded-lg text-sm font-bold transition ${inputs.taxStatus==='Resident' ? 'bg-indigo-600 text-white shadow' : 'text-slate-500'}`}>美國居民</button>
+                                    <button onClick={() => setInputs({...inputs, taxStatus:'NRA'})} className={`flex-1 py-2.5 rounded-lg text-sm font-bold transition ${inputs.taxStatus==='NRA' ? 'bg-indigo-600 text-white shadow' : 'text-slate-500'}`}>海外投資者</button>
+                                </div>
+                                <div className="flex bg-white p-1 rounded-xl shadow-sm border border-slate-200">
+                                    <button onClick={() => setInputs({...inputs, filingStatus:'Single'})} className={`flex-1 py-2 rounded-lg text-xs font-bold transition ${inputs.filingStatus==='Single' ? 'bg-slate-800 text-white' : 'text-slate-400'}`}>個人持有</button>
+                                    <button onClick={() => setInputs({...inputs, filingStatus:'Married'})} className={`flex-1 py-2 rounded-lg text-xs font-bold transition ${inputs.filingStatus==='Married' ? 'bg-slate-800 text-white' : 'text-slate-400'}`}>夫妻共同</button>
+                                    <button onClick={() => setInputs({...inputs, filingStatus:'HOH'})} className={`flex-1 py-2 rounded-lg text-xs font-bold transition ${inputs.filingStatus==='HOH' ? 'bg-slate-800 text-white' : 'text-slate-400'}`}>家庭戶主</button>
+                                </div>
+                            </div>
+                        </header>
+
+                        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+                            <div className="lg:col-span-4 space-y-6">
+                                <section className="bg-white p-6 rounded-[2rem] shadow-sm border border-slate-200">
+                                    <h2 className="text-lg font-bold flex items-center gap-2 mb-6 text-indigo-900"><Icon name="receipt" size={20} /> 個人稅務資料</h2>
+                                    {inputs.taxStatus === 'Resident' ? (
+                                        <div className="space-y-4">
+                                            <div><label className="text-xs font-black text-slate-400 uppercase mb-1 block">居住州</label>
+                                                <select name="residentState" value={inputs.residentState} onChange={handleChange} className="w-full p-3 bg-slate-50 rounded-xl font-bold border-0 outline-none"><option value="CA">加州 (California)</option><option value="TX">德州 / 免州稅</option></select>
+                                            </div>
+                                            <div><label className="text-xs font-black text-slate-400 uppercase mb-1 block">年薪 (W-2)</label>
+                                                <input type="number" name="preTaxIncome" value={inputs.preTaxIncome} onChange={handleChange} className="w-full p-3 bg-slate-50 rounded-xl font-black border-0 outline-none" />
+                                            </div>
+                                            <div><label className="text-xs font-black text-slate-400 uppercase mb-1 block">401k 節稅額</label>
+                                                <input type="number" name="contribution401k" value={inputs.contribution401k} onChange={handleChange} className="w-full p-3 bg-slate-50 rounded-xl font-bold border-0 outline-none" />
+                                            </div>
+                                        </div>
+                                    ) : <div className="p-4 bg-blue-50 rounded-2xl text-xs text-blue-600 font-medium">海外投資者在美僅需針對房產淨利報稅，自動計算利息與折舊抵扣。</div>}
+                                </section>
+
+                                <section className="bg-white p-6 rounded-[2rem] shadow-sm border border-slate-200">
+                                    <h2 className="text-lg font-bold flex items-center gap-2 mb-6 text-emerald-900"><Icon name="home" size={20} /> 物業與貸款細節</h2>
+                                    <div className="space-y-4">
+                                        <div><label className="text-xs font-black text-slate-400 mb-1 block uppercase tracking-widest">購買總價</label>
+                                            <input type="number" name="propertyPrice" value={inputs.propertyPrice} onChange={handleChange} className="w-full p-4 bg-slate-50 rounded-xl font-black text-xl border-0 outline-none" />
+                                        </div>
+                                        <div className="grid grid-cols-2 gap-3">
+                                            <div><label className="text-xs font-black text-slate-400 mb-1 block uppercase tracking-widest">首付</label><input type="number" name="downPayment" value={inputs.downPayment} onChange={handleChange} className="w-full p-3 bg-slate-50 rounded-xl font-bold border-0 outline-none" /></div>
+                                            <div><label className="text-xs font-black text-slate-400 mb-1 block uppercase tracking-widest">利率 %</label><input type="number" name="interestRate" value={inputs.interestRate} onChange={handleChange} className="w-full p-3 bg-slate-50 rounded-xl font-bold border-0 outline-none" /></div>
+                                        </div>
+                                        <div className="p-4 bg-indigo-50 rounded-2xl border border-indigo-100 flex justify-between items-center">
+                                            <span className="text-xs font-black text-indigo-400 uppercase">每月房貸支出</span>
+                                            <span className="text-lg font-black text-indigo-700">${Math.round(results.monthlyPmt).toLocaleString()}</span>
+                                        </div>
+                                        <div><label className="text-xs font-black text-emerald-600 mb-1 block uppercase tracking-widest">初始月淨租金 (NOI/12)</label>
+                                            <input type="number" name="monthlyNetRent" value={inputs.monthlyNetRent} onChange={handleChange} className="w-full p-3 bg-emerald-50 rounded-xl font-black text-emerald-700 border-0 outline-none" />
+                                        </div>
+                                        <div className="p-5 bg-emerald-600 rounded-[1.5rem] text-white shadow-xl flex justify-between items-center">
+                                            <div><span className="text-[10px] font-black uppercase opacity-70">第一年淨現金流</span><p className="text-2xl font-black">${Math.round(results.yearByYear[0].cashFlow).toLocaleString()}</p></div>
+                                            <Icon name="wallet" size={32} className="opacity-30" />
+                                        </div>
+                                    </div>
+                                </section>
+                            </div>
+
+                            <div className="lg:col-span-8 space-y-6">
+                                {/* 年度分析 */}
+                                <section className="bg-white rounded-[2rem] shadow-sm border border-slate-200 p-6 md:p-10">
+                                    <div className="flex flex-col gap-6 mb-8">
+                                        <div className="flex items-center gap-3">
+                                            <div className="p-2 bg-indigo-100 rounded-xl text-indigo-600"><Icon name="calendar" size={24} /></div>
+                                            <h3 className="text-xl font-black text-slate-900">年度收益動態分析</h3>
+                                        </div>
+                                        <div className="grid grid-cols-1 md:grid-cols-2 gap-4 bg-slate-50 p-6 rounded-[2rem] border border-slate-100">
+                                            <div className="flex flex-col">
+                                                <span className="text-[10px] font-black text-slate-400 uppercase mb-2">每3年租金漲幅 %</span>
+                                                <input type="number" name="rentGrowthStep" value={inputs.rentGrowthStep} onChange={handleChange} className="w-full p-2.5 bg-white rounded-xl text-center font-bold text-indigo-600 border border-slate-200 outline-none" />
+                                            </div>
+                                            <div className="flex flex-col">
+                                                <span className="text-[10px] font-black text-indigo-500 uppercase mb-2">查看第 {focusYear} 年數據</span>
+                                                <input type="range" min="1" max="30" value={focusYear} onChange={(e)=>setFocusYear(parseInt(e.target.value))} />
+                                            </div>
+                                        </div>
+                                    </div>
+                                    <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                                        <div className="p-7 bg-slate-50 rounded-[2rem] border border-slate-100 text-center">
+                                            <p className="text-[10px] font-black text-slate-400 uppercase mb-2 tracking-widest">該年淨現金流</p>
+                                            <p className={`text-3xl font-black ${focusData.cashFlow >= 0 ? 'text-indigo-600' : 'text-red-500'}`}>${Math.round(focusData.cashFlow).toLocaleString()}</p>
+                                            <p className="text-[10px] text-slate-400 mt-2 font-bold uppercase">年租金收入: ${Math.round(focusData.noi).toLocaleString()}</p>
+                                        </div>
+                                        <div className="p-7 bg-slate-50 rounded-[2rem] border border-slate-100 text-center">
+                                            <p className="text-[10px] font-black text-slate-400 uppercase mb-2 tracking-widest">該年個人節稅</p>
+                                            <p className="text-3xl font-black text-emerald-600">+${Math.round(focusData.taxSaving).toLocaleString()}</p>
+                                            <p className="text-[10px] text-slate-400 mt-2 font-bold uppercase">所得稅節省額</p>
+                                        </div>
+                                        <div className="p-7 bg-slate-50 rounded-[2rem] border border-slate-100 text-center">
+                                            <p className="text-[10px] font-black text-slate-400 uppercase mb-2 tracking-widest">該年利息支出</p>
+                                            <p className="text-3xl font-black text-slate-700">${Math.round(focusData.interest).toLocaleString()}</p>
+                                            <p className="text-[10px] text-slate-400 mt-2 font-bold uppercase tracking-tighter">剩餘餘額: ${Math.round(focusData.balance).toLocaleString()}</p>
+                                        </div>
+                                    </div>
+                                </section>
+
+                                {/* 累積分析與總收益 */}
+                                <section className="bg-white rounded-[2.5rem] shadow-sm border border-slate-200 p-6 md:p-10">
+                                    <div className="bg-slate-900 rounded-[2.5rem] p-10 text-white shadow-2xl relative overflow-hidden mb-12">
+                                        <div className="relative z-10 flex flex-col md:flex-row justify-between items-start md:items-center gap-8">
+                                            <div className="space-y-3">
+                                                <p className="text-slate-400 text-xs font-black uppercase tracking-[0.2em]">第 {inputs.holdingYears} 年末：預計總綜合收益 (含稅節省)</p>
+                                                <h2 className="text-6xl font-black text-white tracking-tighter">${Math.round(results.totalNetGain).toLocaleString()}</h2>
+                                            </div>
+                                            <div className="bg-emerald-500/20 border border-emerald-500/30 px-10 py-5 rounded-[2rem] backdrop-blur-md">
+                                                <p className="text-[10px] text-emerald-400 font-black uppercase mb-1 tracking-widest">總投報率 (ROI)</p>
+                                                <p className="text-5xl font-black text-emerald-400">{results.totalROI.toFixed(1)}%</p>
+                                            </div>
+                                        </div>
+                                        <Icon name="arrowupright" size={240} color="#4f46e5" className="absolute -right-12 -top-12 opacity-5" />
+                                    </div>
+
+                                    <div className="flex flex-col gap-6 mb-12">
+                                        <div className="flex items-center gap-4">
+                                            <div className="p-3 bg-emerald-100 rounded-2xl text-emerald-600"><Icon name="layers" size={24} /></div>
+                                            <h3 className="text-xl font-black text-slate-900 tracking-tight">累積收益趨勢分析</h3>
+                                        </div>
+                                        <div className="bg-slate-50 p-8 rounded-[2.5rem] border border-slate-100 space-y-8 shadow-inner">
+                                            <div className="grid grid-cols-2 gap-6">
+                                                <div className="space-y-2 text-center">
+                                                    <span className="text-[10px] font-black text-slate-400 uppercase tracking-widest">年度增值預期 %</span>
+                                                    <input type="number" name="annualAppreciation" value={inputs.annualAppreciation} onChange={handleChange} className="w-full p-2.5 bg-white rounded-xl text-center font-black border border-slate-200 outline-none" />
+                                                    <p className="text-[11px] font-black text-emerald-600 uppercase">預計房價: ${Math.round(accumData.curPrice).toLocaleString()}</p>
+                                                </div>
+                                                <div className="space-y-2 text-center">
+                                                    <span className="text-[10px] font-black text-slate-400 uppercase tracking-widest">出售佣金 %</span>
+                                                    <input type="number" name="sellingCostRate" value={inputs.sellingCostRate} onChange={handleChange} className="w-full p-2.5 bg-white rounded-xl text-center font-black border border-slate-200 outline-none" />
+                                                    <p className="text-[11px] font-black text-red-400 uppercase">仲介費: ${Math.round(accumData.curPrice * inputs.sellingCostRate / 100).toLocaleString()}</p>
+                                                </div>
+                                            </div>
+                                            <div className="flex flex-col items-center gap-3">
+                                                <span className="text-[11px] font-black text-emerald-600 uppercase tracking-[0.2em]">設定持有年限: {inputs.holdingYears} 年</span>
+                                                <input type="range" name="holdingYears" min="1" max="30" value={inputs.holdingYears} onChange={handleChange} />
+                                            </div>
+                                        </div>
+                                    </div>
+
+                                    <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 mb-10">
+                                        {[{l:"累積現金流", v:accumData.cumCashFlow, c:"text-blue-600"},{l:"累積本金回收", v:accumData.cumPrincipal, c:"text-indigo-600"},{l:"累積節稅總額", v:accumData.cumTaxSaving, c:"text-amber-500"},{l:"稅後房屋增值", v:accumData.netAppreciation, c:"text-emerald-600"}].map((it, i) => (
+                                            <div key={i} className="bg-slate-50 p-6 rounded-[2rem] border border-slate-100 text-center hover:border-indigo-100 transition-all">
+                                                <p className="text-[10px] font-black text-slate-400 uppercase mb-2 tracking-widest">{it.l}</p>
+                                                <p className={`text-xl font-black ${it.c}`}>${Math.round(it.v).toLocaleString()}</p>
+                                            </div>
+                                        ))}
+                                    </div>
+
+                                    <div className="bg-slate-900 rounded-[2rem] p-8 text-white">
+                                        <div className="flex items-center gap-2 mb-6 text-indigo-400 text-xs font-black uppercase tracking-widest"><Icon name="logout" size={16} /> 出售時稅費拆解</div>
+                                        <div className="grid grid-cols-1 md:grid-cols-2 gap-10">
+                                            <div className="space-y-4">
+                                                <div className="flex justify-between items-center border-b border-slate-800 pb-3"><span className="text-slate-400 text-sm">折舊回收稅 (Recapture)</span><span className="font-bold text-orange-400">-${Math.round(accumData.recapTax).toLocaleString()}</span></div>
+                                                <div className="flex justify-between items-center border-b border-slate-800 pb-3"><span className="text-slate-400 text-sm">資本利得稅 (Cap Gain)</span><span className="font-bold text-red-400">-${Math.round(accumData.capTax).toLocaleString()}</span></div>
+                                            </div>
+                                            <div className="flex flex-col justify-center items-center md:items-end">
+                                                <span className="text-[10px] font-black text-indigo-300 uppercase mb-1 tracking-widest">總預計退出稅負支出</span>
+                                                <span className="text-3xl font-black">-${Math.round(accumData.exitTax).toLocaleString()}</span>
+                                            </div>
+                                        </div>
+                                    </div>
+                                </section>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            );
+        };
+
+        // 穩定啟動模式
+        const root = ReactDOM.createRoot(document.getElementById('root'));
+        root.render(<App />);
+    </script>
+</body>
+</html>
